@@ -8,7 +8,7 @@ namespace Game.WeaponHandling.FlameThrowingManagement
     public class TileFlameCatcher : MonoBehaviour, IFlameCatchable
     {
         [SerializeField] private FlameTile _flamePrefab;
-        [SerializeField] private Material _fireMaterial;
+        [SerializeField] private Material _backupFlameMaterial;
         [Range(20, 50)]
         [SerializeField] private int _maxFireLimit = 25;
         [Range(0.01f, 0.3f)]
@@ -26,7 +26,14 @@ namespace Game.WeaponHandling.FlameThrowingManagement
         private Dictionary<TileBase, TileFlameCatchData> _catchDataLookup;
         private List<Vector3Int> _flameKeysToRemove;
         private float _currentSpawnFireTime = 0.0f;
-        
+        private readonly Queue<Vector3Int> _pendingSpread = new Queue<Vector3Int>();
+
+        private static readonly Vector3Int[] NeighbourOffsets =
+        {
+           Vector3Int.left, Vector3Int.right, Vector3Int.up, Vector3Int.down, 
+           new Vector3Int(-1,1,0), new Vector3Int(1,1,0), new Vector3Int(1, -1, 0), new Vector3Int(-1, -1, 0)
+        };
+
         private void Awake()
         {
             _worldTilemap = GetComponent<Tilemap>();
@@ -50,15 +57,14 @@ namespace Game.WeaponHandling.FlameThrowingManagement
         // Update is called once per frame
         void Update()
         {
-            if(_currentTime >= _beforeFlameUpdateInterval)
-            {
-                UpdateFlames();
-                RemoveTimeUpFlames();
-                _currentTime = 0.0f;
-                return;
-            }
-
             _currentTime += Time.deltaTime;
+            if (_currentTime < _beforeFlameUpdateInterval) return;
+
+            UpdateFlames();
+
+            SpreadPendingFire();   // safe: we're done iterating
+            RemoveTimeUpFlames();
+            _currentTime = 0.0f;
         }
 
         public void SpawnFire(Vector3 endLinePosition, Vector3 hitPosition, Vector3 hitNormal, float maxFireRegionRadius)
@@ -67,9 +73,9 @@ namespace Game.WeaponHandling.FlameThrowingManagement
             {
                 _currentSpawnFireTime += Time.deltaTime;
                 return;
-            }
+            }*/
 
-            _currentSpawnFireTime = 0.0f;*/
+            _currentSpawnFireTime = 0.0f;
 
             Vector3 internalPosition = hitPosition - hitNormal * _worldTilemap.cellSize.y / 2.0f;
             Vector3Int tilePosition = _worldTilemap.WorldToCell(internalPosition);
@@ -112,10 +118,12 @@ namespace Game.WeaponHandling.FlameThrowingManagement
                     if(flameTile != null)
                     {
                         flameTile.transform.position = positionToPlaceFlame;
-                        flameTile.Setup(data.burnTime, data.maxFirePercent, data.burnCurve, _fireMaterial, () => {
-                                                                                                                    _worldTilemap.SetTile(positionToPlaceFlameCell, data.burntTile);
-                                                                                                                 });
                         _flameDict.Add(positionToPlaceFlameCell, flameTile);
+                        flameTile.Setup(data.burnTime, data.maxFirePercent, data.burnCurve, (data.flameMaterial == null) ? _backupFlameMaterial : data.flameMaterial, () => 
+                        {
+                           _worldTilemap.SetTile(positionToPlaceFlameCell, data.burntTile);
+                           SpreadFireInNeighbouringCells(positionToPlaceFlameCell);
+                        });
                     }
                     
                 }
@@ -173,5 +181,44 @@ namespace Game.WeaponHandling.FlameThrowingManagement
         {
             Destroy(tile.gameObject);
         }
+
+        private void SpreadFireInNeighbouringCells(Vector3Int currentPosition)
+        {
+            _pendingSpread.Enqueue(currentPosition);
+        }
+
+        private void TryIgnite(Vector3Int cell)
+        {
+            if (_flameDict.ContainsKey(cell)) return;
+
+            TileBase tile = _worldTilemap.GetTile(cell);
+            if (tile == null || !_catchDataLookup.TryGetValue(tile, out TileFlameCatchData data)) return;
+
+            FlameTile flame = _fireObjectPool.Get();
+            if (flame == null) return; // fire limit reached
+
+            flame.transform.position = _worldTilemap.GetCellCenterWorld(cell);
+            _flameDict.Add(cell, flame);
+
+            flame.Setup(data.burnTime, data.maxFirePercent, data.burnCurve, _backupFlameMaterial, () =>
+            {
+                _worldTilemap.SetTile(cell, data.burntTile);
+                SpreadFireInNeighbouringCells(cell);
+            });
+        }
+
+        private void SpreadPendingFire()
+        {
+            while (_pendingSpread.Count > 0)
+            {
+                Vector3Int cell = _pendingSpread.Dequeue();
+
+                foreach (Vector3Int offset in NeighbourOffsets)
+                {
+                    TryIgnite(cell + offset);
+                }
+            }
+        }
+
     }
 }

@@ -16,7 +16,8 @@ namespace Game.WeaponHandling.FlameThrowingManagement
         private float _maxFirePercent;
         private Action _onMaxFireReached;
         private Color _currentColor = Color.white;
-        
+        private bool _hasSpread = false;
+
         public float BurnTime { get => _burnTime; }
         public float CurrentElapsedTime { get => _currentElapsedTime; }
 
@@ -43,7 +44,8 @@ namespace Game.WeaponHandling.FlameThrowingManagement
             _burnCurve.SetKeys(burnCurve.keys);
             _onMaxFireReached = OnMaxFireReached;
             _currentElapsedTime = 0.0f;
-            
+            _hasSpread = false;
+
             Color fireColor = _fireMaterial.GetColor(FireColorName);
             fireColor.a = 1.0f;
 
@@ -51,9 +53,9 @@ namespace Game.WeaponHandling.FlameThrowingManagement
             _fireMaterial.SetColor(FireColorName, fireColor);
         }
 
-        public void ModifyFire(float timeToReducePercent)
+        public void ModifyFire(float timeToIncreasePercent)
         {
-            _currentElapsedTime = Mathf.Max(0.0f, _currentElapsedTime - _currentElapsedTime * timeToReducePercent);
+            _currentElapsedTime = Mathf.Max(0.0f, _currentElapsedTime + _currentElapsedTime * timeToIncreasePercent);
             float currentFirePercent = _currentElapsedTime / _burnTime;
             if(currentFirePercent > _maxFirePercent)
             {
@@ -77,11 +79,14 @@ namespace Game.WeaponHandling.FlameThrowingManagement
 
             _currentColor = _fireMaterial.GetColor(FireColorName);
             _currentColor.a = _burnCurve.Evaluate(normalized);
-            if(_currentColor.a >= 1.0f)
+            _fireMaterial.SetColor(FireColorName, _currentColor);
+
+            if (!_hasSpread && _currentColor.a >= 0.9f)
             {
+                _hasSpread = true;
                 _onMaxFireReached?.Invoke();
             }
-            _fireMaterial.SetColor(FireColorName, _currentColor);
+            
         }
     }
 }
