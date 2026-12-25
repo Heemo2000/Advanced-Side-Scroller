@@ -11,5 +11,6 @@ namespace Game.WeaponHandling.FlameThrowingManagement
         [Range(0.1f, 1.0f)] public float maxFirePercent = 0.5f;
         public AnimationCurve burnCurve;
         public TileBase originalTile;
+        public Material flameMaterial;
     }
 }
